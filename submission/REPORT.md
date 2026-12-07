@@ -1,6 +1,6 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: Trần Việt Thịnh· MSSV: 2A202603661 · Mã học viên (`--team`): _(điền)_
+Họ tên: Trần Việt Thịnh· MSSV: 2A202603661 · Mã học viên (`--team`): 2A202603661
 
 Máy đo: CPU i5-11300H, số lõi 4 nhân / 8 luồng, RAM 7.8 GB, hệ điều hành Windows, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): compose.yaml
 
@@ -147,28 +147,36 @@ Bảng Phần C (`results/branch.csv`: k = 10, ef = 40; bảng 180 000 dòng, ch
 
 ## Phần D: cuộc đua giờ cao điểm
 
-Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: _(điền)_
+Dòng leaderboard tốt nhất (`results/leaderboard.csv`) và `results/race-*.json` tương ứng: đây là lượt duy nhất (`race-attempts.csv` có 1 dòng, 19:11:28). Dòng 2026-12-07 19:12:51, team 2A202603661, `pg-vchordrq`, `probes=12`: QPS 442,4; p99 169,2 ms; recall 0,9156; ghosts 0; write_ratio 0,996; mem 634,4 MB; size 394,3 MB; `slo_met=False`, `failed=p99`, `score=0,0`. File tương ứng: `results/race-2A202603661-pg-vchordrq-20261207-191251.json`. Trong 6 kiểm tra của cuộc đua, chỉ `p99` trượt; recall, no_errors, no_ghosts, fresh và writes_kept_up đều đạt.
 
-`insert_lag_p99_s`: _(điền)_ · `erasure_lag_p99_s`: _(điền)_ · `write_ratio`: _(điền)_
+`insert_lag_p99_s`: 1,231 (≤ 2 s, đạt; max 1,671) · `erasure_lag_p99_s`: 1,365 (max 1,732) · `write_ratio`: 0,996 (≥ 0,95, đạt; 2 995/3 000 insert và 239/240 xoá)
 
 Năm câu giải thích, mỗi câu dẫn số đo Phần A–C:
-1. _(điền)_
-2. _(điền)_
-3. _(điền)_
-4. _(điền)_
-5. _(điền)_
+1. Tôi chọn `pg-vchordrq` `probes=12` vì ở B1 `probes=10` chỉ vừa qua recall 0,90 (0,9017) còn `probes=20` lên 0,9585, nên 12 giữ chút đệm. Kết quả: recall sau churn 0,9156 (đạt), và VectorChord build chỉ 23,6 s so với 105,4 s của HNSW.
+2. `p99` trượt (169,2 so với 25 ms, gấp ≈ 6,8 lần) vì 16 client đã vượt đầu gối: `ramp.csv` cho thấy ở 8 client `pg-hnsw` đạt 1404,6 QPS với p99 14,79 ms, còn ở 16 client p99 đã lên 40,64 ms dù chỉ đọc. Trong cuộc đua server dùng 3,78 core (gần bão hòa như ramp: 3,68–3,86), mean 36,17 ms, QPS 442,4 và định luật Little cho L = 442,4 × 0,03617 = 16,0, tức hàng đợi đã chiếm gần hết độ trễ.
+3. Một phần p99 là khởi động nguội: 3 khoảng 5 giây đầu có p99 4 671,8 / 984,3 / 255,7 ms (chỉ 47 truy vấn trong 5 giây đầu), `mem_mb` ban đầu 276,9 so với 980,7 ở lần churn. Nên p99 gộp 169,2 ms cao hơn lần churn cùng cấu hình (62,79 ms). Nhưng từ giây 15 trở đi p99 vẫn 73–119 ms (trung vị 88,6 ms), gấp 3–5 lần SLO, nên trượt là thật chứ không chỉ do làm nóng.
+4. Độ tươi và xoá đạt nhờ IVF chèn rẻ (gán vào cụm gần nhất): insert lag p99 1,231 s, erasure lag p99 1,365 s, ghost 0. Các lần churn khác cho thấy khác biệt: `pg-halfvec` (HNSW) có insert lag p99 28,789 s và chỉ chèn được 2 624/3 000 (0,875 < 0,95); `qd-int8 ef=40` 2,662 s, `qd-binary` 2,658 s (kèm recall 0,6679 < 0,90), `qd-turbo` 3,49 s đều > 2 s; chỉ `qd-int8 ef=48` đạt (1,704 s).
+5. Trong các lần chạy hiện có không cấu hình nào đạt cả sáu điều kiện SLO; gần nhất về p99 là `qd-int8 ef=48` (churn: p99 30,8 ms, recall 0,9363, insert lag 1,704 s) nhưng vẫn > 25 ms và có 16 `errors`. Hướng sửa cho Postgres: giảm `probes` về 10–11 (recall sweep 0,9017 nhưng đệm chỉ ≈ 0,002; B3b cho thấy catch@1% chỉ giảm ≈ 1,4 điểm ở recall 0,9457), hạ số client mỗi node về dưới đầu gối 8, và làm nóng cache trước khi đo nếu luật cuộc đua cho phép; chi nhánh nhỏ (C2) dùng exact-btree (p99 9,2 ms ở chi nhánh 1%).
 
 ## Phần E: memo kiến trúc cho hội đồng rủi ro (tối đa 1 trang)
 
-Lựa chọn (pgvector trong Postgres sẵn có / Qdrant tách riêng / kết hợp): _(điền)_
+Lựa chọn (pgvector trong Postgres sẵn có / Qdrant tách riêng / kết hợp): **pgvector trong Postgres sẵn có (VectorChord, `pg-vchordrq`), có điều kiện đạt p99 trước khi lên production.** Lý do: một hệ thống, RLS fail-closed, độ tươi và xoá đạt (D). Nhưng p99 trong cuộc đua chưa đạt, nên đây là quyết định có điều kiện; Qdrant (`qd-int8`) là phương án dự phòng nếu không sửa được p99.
 
-1. **Số đo** (p99, QPS tại recall ≥ 0,90, catch@1% ở cấu hình chọn, fill ở chi nhánh 1%): _(điền)_
-2. **Cô lập chi nhánh** (cơ chế, đường rò đã kiểm thử, rủi ro còn lại): _(điền)_
-3. **Dữ liệu nhạy cảm và quyền xoá** (dẫn đúng điều, khoản; cơ chế xoá theo `customer_id`; `erasure_lag_p99_s` so với thời hạn; VACUUM và optimizer; khi nào được giữ lại hồ sơ và vector nằm ở đâu): _(điền)_
-4. **Vận hành theo TT 09/2020** (cấp độ hệ thống, loại thông tin và mã hoá khi lưu, sao lưu và khôi phục, log, tài khoản dịch vụ; thêm một hệ thống thì phải làm thêm gì): _(điền)_
-5. **Rollback** (cách quay lại và thời gian): _(điền)_
-6. **Giới hạn của bằng chứng**: _(điền)_
+1. **Số đo.**
+   - p99 / QPS / recall: đọc thuần 8 client, `probes=10`: p99 15,99 ms (≤ 25 ms), QPS 1406,4, recall 0,9017. Dưới tải cuộc đua (16 client + 50 insert/s + 4 xoá/s), `probes=12`: p99 169,2 ms (**không đạt**; ổn định 73–119 ms), QPS 442,4, recall 0,9156.
+   - catch@1%: chưa đo trực tiếp cho `pg-vchordrq`. Số gần nhất ở B3: IVFFlat `probes=2` (recall 0,9796) catch 0,8915, bằng exact; HNSW `ef_search=10` (recall 0,9457) catch 0,878 (−1,35 điểm). Nhiễu giữa hai lần build cỡ 0,02–0,03.
+   - fill chi nhánh 1% (chi nhánh 18): RLS/post-filter chỉ 0,045 (phần lớn truy vấn trả rỗng); iterative 1,0 (recall 0,904–0,952, p99 10,3–23,2 ms); exact-btree 1,0, recall 1,0, p99 9,2 ms.
+2. **Cô lập chi nhánh.** RLS với `FORCE ROW LEVEL SECURITY`, ứng dụng chạy bằng role `analyst` (NOBYPASSRLS), đặt `app.branch_id` bằng `SET LOCAL`, quên đặt thì 0 dòng. Kiểm thử `leak` tái hiện cả 4 đường lách (pool rò 17 605 dòng; view superuser 178 136 dòng lạ; hàm `SECURITY DEFINER` 8/10 dòng lạ; role `BYPASSRLS` 178 136) và bản sửa cho 0 dòng lạ (`security_invoker=true`, `SECURITY INVOKER`). Rủi ro còn lại: role ETL (`BYPASSRLS`) và superuser vẫn bỏ qua RLS; RLS không sửa recall (fill 0,045), nên phải dùng iterative scan hoặc exact-btree; kiểm thử chỉ phủ 4 đường này (chưa phủ log, backup, replica).
+3. **Dữ liệu nhạy cảm và quyền xoá.** Lịch sử giao dịch ngân hàng thuộc dữ liệu cá nhân nhạy cảm (NĐ 356/2025/NĐ-CP, Điều 4 khoản 1 điểm k và khoản 2); vector mã hoá từ giao dịch vẫn là dữ liệu cá nhân (Luật 91/2025/QH15, Điều 12 khoản 1), nên vector, bảng và index phải xử lý như dữ liệu gốc. Quyền yêu cầu xoá: Luật 91/2025/QH15, Điều 4 khoản 1 điểm d, thời hạn theo khoản 5. Thời hạn cụ thể theo NĐ 356/2025/NĐ-CP, Điều 5 khoản 4: phản hồi trong 2 ngày làm việc và thực hiện xoá trong 20 ngày (30 ngày nếu qua bên xử lý hoặc bên thứ ba; gia hạn tối đa 1 lần, không quá 20 ngày). Xoá phải bằng biện pháp an toàn, ngăn khôi phục trái phép (Luật 91, Điều 14 khoản 3). Cơ chế: xoá theo `customer_id` (race: 239 khách, 656 hàng) khỏi bảng và index; `erasure_lag_p99_s` = 1,365 s so với 20 ngày (≈ 1,3 triệu lần dư), ghost 0, nên nút thắt nằm ở quy trình (xác minh danh tính, đối chiếu ngoại lệ với pháp chế, sổ xoá áp lên bản sao lưu), không phải ở kỹ thuật. Xoá vật lý: VACUUM đưa `dead_rows` về 0 (1,13 s với VectorChord; 41,6 s với `halfvec`) nhưng index không thu nhỏ (404,3 MB trước và sau); Qdrant dọn bằng optimizer (một lần chạy ghi `status=yellow`, 3 segment, 547 MB rồi về 2 segment, 405 MB). Bản sao lưu vẫn chứa dữ liệu đã xoá cho đến khi luân chuyển, nên cần sổ xoá để áp lại sau khi phục hồi. Được giữ lại hồ sơ khi: không phải xoá theo yêu cầu nếu thuộc Điều 19 (Điều 14 khoản 2), ví dụ phòng, chống tội phạm và vi phạm pháp luật hoặc bảo vệ lợi ích chính đáng, nhưng ngân hàng phải chứng minh căn cứ và lập cơ chế giám sát (Điều 19 khoản 1 điểm a, b và khoản 2); hoặc đang trong thời hạn lưu trữ theo luật (Điều 14 khoản 1 điểm c). Nếu không xoá được thì phải thông báo chủ thể (Điều 14 khoản 5). Vector nằm ở bảng, index, WAL, replica và bản sao lưu; chỉ giữ ở nơi có căn cứ lưu trữ. Pháp chế cần xác nhận từng ca.
+4. **Vận hành theo TT 09/2020.** Đề xuất xếp hệ thống cấp độ ≥ 3 (luồng phê duyệt thẻ, dữ liệu nhạy cảm; cần xác nhận bằng hồ sơ cấp độ chính thức). Phân loại thông tin: vector sinh từ giao dịch, gắn với `customer_id`, nên xếp là thông tin cá nhân (TT 09/2020, Điều 4 khoản 3), và nếu ngân hàng phân loại lịch sử giao dịch là thông tin bí mật thì xếp theo khoản 4; vì vậy áp dụng yêu cầu mã hoá khi lưu theo Điều 8 khoản 3, thực hiện bằng mã hoá đĩa/volume (pgvector không có TDE riêng) và TLS khi truyền. Sao lưu (Điều 22): tự động, dữ liệu phát sinh được sao lưu trong 24 giờ, bản ngoài đặt tách biệt từ ngày làm việc kế tiếp, kiểm tra phục hồi tối thiểu mỗi năm. Nhật ký (Điều 26): ghi mọi lần xoá theo `customer_id` và mọi truy cập bằng role đặc quyền (không ghi vector hay dữ liệu nhạy cảm vào log). Tài khoản và phân quyền (Điều 28 khoản 1 điểm b, c, d; Điều 30 khoản 3): mỗi tài khoản gắn một người dùng, tài khoản dịch vụ do một cá nhân quản lý và giới hạn quyền (`analyst` thường; `etl_job` nằm trong danh sách audit). Thêm Qdrant thì phải làm thêm: xếp cấp độ và hồ sơ, cập nhật hồ sơ đánh giá tác động xử lý dữ liệu (Luật 91/2025/QH15, Điều 21, 22 khoản 2 điểm c), quy trình sao lưu và phục hồi snapshot, log, quản lý khoá API và phân vùng mạng; nếu thuê ngoài thì hợp đồng bên xử lý (Luật 91/2025/QH15, Điều 37 khoản 2). Dùng lại Postgres thì kế thừa các điều khiển đã có.
+5. **Rollback.** Triển khai sau cờ tính năng, chạy bóng (shadow) trước. Rollback là tắt cờ để luồng phê duyệt quay về quy tắc hiện có, không phụ thuộc bước tra vector. Thời gian rollback chưa đo trong lab, cần diễn tập. Không nên coi quét exact là phương án dự phòng: p99 29,06 ms trên 70 119 dòng (B3c) đã vượt 25 ms. Dựng lại index mất 23,6–56,2 s cho 95 000 vector (`results/sweep.csv` và `results/state.json`), tăng theo số vector, chưa đo ở quy mô thật.
+6. **Giới hạn của bằng chứng.**
+   - Dữ liệu và quy mô: dùng Cohere 100K (đoạn văn Wikipedia, không phải giao dịch) làm proxy độ khó, PaySim 70 119 dòng, một máy ≈ 3,8 core.
+   - Số lần đo: chỉ 1 lượt đua; QPS lặp lại dao động ≈ 3 lần (B2), nên khác biệt dưới ≈ 1 100 QPS chưa đáng tin. Lượt đua có khởi động nguội; các lần chạy Qdrant ghi 16 `errors` ("client ready after the measurement window started"), có thể là lỗi của harness đo.
+   - Thiếu số đo: chưa đo catch@1% cho VectorChord và Qdrant; lọc chi nhánh (Phần C) đo trên pgvector HNSW, không phải VectorChord.
+   - Độ trôi: luồng insert cùng phân phối với dữ liệu gốc nên lab không đo độ trôi tâm cụm IVF (GUIDE mục 2.2), dù `fraud_rate_by_week` tăng từ 0,00225 lên 0,02815 (B3d); tải đóng (closed loop) nên đánh giá đuôi thấp hơn thực tế.
+   - Pháp lý: số điều theo `LEGAL_NOTES.md`; riêng Luật 91/2025/QH15 tôi đọc từ bản trình Quốc hội nên cần đối chiếu số điều với bản ký ban hành; chưa kiểm tra đầy đủ văn bản sửa đổi TT 09/2020 (có TT 50/2024/TT-NHNN và dự thảo thay thế). Đây không phải tư vấn pháp lý.
 
 ## Ghi chú dùng AI
 
-Công cụ đã dùng, dùng vào việc gì, phần nào bạn tự kiểm lại bằng số đo: _(điền)_
+Công cụ đã dùng, dùng vào việc gì, phần nào bạn tự kiểm lại bằng số đo: Dùng IDE Antigravity để đọc cách làm bài lab, AI giúp đưa ra các câu lệnh để tôi tự chạy, tự kiểm chứng kết quả và cuối cùng là tự ghi lại report.
