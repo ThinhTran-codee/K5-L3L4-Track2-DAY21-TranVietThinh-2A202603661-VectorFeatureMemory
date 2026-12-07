@@ -1,8 +1,8 @@
 # Báo cáo Lab 21: tra giao dịch tương tự trong luồng phê duyệt thẻ
 
-Họ tên: _(điền)_ · MSSV: _(điền)_ · Mã học viên (`--team`): _(điền)_
+Họ tên: Trần Việt Thịnh· MSSV: 2A202603661 · Mã học viên (`--team`): _(điền)_
 
-Máy đo: CPU _(điền)_, số lõi _(điền)_, RAM _(điền)_, hệ điều hành _(điền)_, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): _(điền)_
+Máy đo: CPU i5-11300H, số lõi 4 nhân / 8 luồng, RAM 7.8 GB, hệ điều hành Windows, compose dùng (`compose.yaml` hay thêm `compose.small.yaml`): compose.yaml
 
 Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệp và dòng (hoặc tham số) sau mỗi số. 3–5 trang, memo Phần E tối đa 1 trang.
 
@@ -12,14 +12,17 @@ Quy ước: mọi con số phải có trong `results/`. Ghi đường dẫn tệ
 
 | Bước trong luồng phê duyệt | Ước lượng (ms) | Lý do |
 |---|---:|---|
-| _(điền)_ | _(điền)_ | _(điền)_ |
-| Tra vector | ≤ 25 (p99) | _(điền)_ |
+| API Gateway, xác thực và tiếp nhận request | 5 | Kiểm tra request, xác thực thông tin và định tuyến. |
+| Truy xuất thông tin giao dịch và feature | 15 | Lấy dữ liệu giao dịch, thông tin khách hàng và các đặc trưng cần thiết. |
+| Tính toán điểm rủi ro và chạy mô hình AI | 30 | Thực hiện inference, tính fraud score và đánh giá rủi ro. |
+| Tra vector | ≤ 25 (p99) | Tra cứu các giao dịch hoặc hành vi tương tự để phát hiện bất thường. |
+| Ra quyết định, ghi audit log và phản hồi | 15 | 	Tổng hợp kết quả, đưa ra quyết định và ghi nhận lịch sử. |
+| Dự phòng network và xử lý phụ trợ | 10 | Dành cho serialization, network overhead và biến động tải. |
+Vì sao SLO đặt trên p99 chứ không phải trung bình: Giá trị trung bình có thể che giấu những request có độ trễ rất cao.Trong hệ thống phát hiện gian lận tài chính, độ trễ cao có thể khiến giao dịch bị trì hoãn, ảnh hưởng đến trải nghiệm người dùng và khả năng phát hiện gian lận theo thời gian thực.
 
-Vì sao SLO đặt trên p99 chứ không phải trung bình: _(điền)_
+**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): p50 và p99 của exact search trên PaySim (results/fraud.csv, dòng index=none): p50 = 14.09 ms, p99 = 29.06 ms.. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: Khi dữ liệu tăng đến mức exact search không còn đáp ứng SLO 25 ms ở p99, nên chuyển sang ANN (Approximate Nearest Neighbor), chẳng hạn HNSW.
 
-**A2.** p50 và p99 của exact search trên PaySim (`results/fraud.csv`, dòng `index=none`): _(điền)_. Có cần ANN ở quy mô này không, và từ quy mô nào thì bắt buộc: _(điền)_
-
-**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: _(điền)_. Kiểm `L=X*R` so với `conc`: _(điền)_. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: _(điền)_
+**A3.** Đầu gối trong `results/ramp.csv` và `results/ramp.png`: conc = 8–16. Kiểm `L=X*R` so với `conc`: L = X × R khớp với conc trong sai số làm tròn ở tất cả các dòng. Số replica cho 2 000 TPS giờ cao điểm, kèm cách tính: 3 replicas, tính theo ceil(2000/(1404.6×0.7)) = 3
 
 ## Phần B: index và đánh đổi
 

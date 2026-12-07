@@ -1,0 +1,2 @@
+ts,index,build,setting,k,fill,recall,catch_at_fpr,precision_true_rate,roc_auc,p50_ms,p99_ms,uses_index,build_s,index_mb
+2026-12-07 16:04:15,none,,exact,10,1.0,1.0,0.8915,0.3459,0.9796,14.09,29.06,False,0,0
